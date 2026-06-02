@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="AI-Powered Smart Recruitment Screener — instantly match resumes to job descriptions using free AI, with automated Google Sheets logging and email alerts." />
+  <title>AI Recruitment Screener | Smart Hiring Platform</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <?!= include('styles'); ?>
+</head>
+<body>
+
+  <!-- ─── ANIMATED BACKGROUND ──────────────────────────────── -->
+  <div class="bg-canvas" aria-hidden="true">
+    <div class="bg-orb orb-1"></div>
+    <div class="bg-orb orb-2"></div>
+    <div class="bg-orb orb-3"></div>
+    <div class="grid-overlay"></div>
+  </div>
+
+  <!-- ─── HEADER ───────────────────────────────────────────── -->
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="logo-group">
+        <div class="logo-icon" aria-hidden="true">
+          <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
+            <rect width="28" height="28" rx="8" fill="url(#logoGrad)"/>
+            <path d="M8 14h12M14 8v12" stroke="white" stroke-width="2.5" stroke-linecap="round"/>
+            <circle cx="14" cy="14" r="4" stroke="white" stroke-width="1.5"/>
+            <defs>
+              <linearGradient id="logoGrad" x1="0" y1="0" x2="28" y2="28">
+                <stop offset="0%" stop-color="#ff4d00"/>
+                <stop offset="100%" stop-color="#ff6a1a"/>
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+        <div>
+          <span class="logo-name">RecruitAI</span>
+          <span class="logo-badge">PRO</span>
+        </div>
+      </div>
+      <nav class="header-nav" aria-label="Main navigation">
+        <a href="#screener-section" class="nav-link active">Screener</a>
+        <a href="#history-section" class="nav-link">History</a>
+        <a href="#about-section" class="nav-link">About</a>
+      </nav>
+      <div class="header-status" id="headerStatus" role="status" aria-live="polite">
+        <span class="status-dot"></span>
+        <span class="status-text">AI Ready</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- ─── HERO ──────────────────────────────────────────────── -->
+  <section class="hero-section" aria-labelledby="heroHeading">
+    <div class="hero-inner">
+      <div class="hero-chip">
+        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+          <circle cx="6" cy="6" r="6" fill="#22c55e"/>
+        </svg>
+        Powered by Mistral 7B · Free &amp; Open
+      </div>
+      <h1 id="heroHeading" class="hero-title">
+        Screen Resumes<br />
+        <span class="gradient-text">10× Faster</span> with AI
+      </h1>
+      <p class="hero-subtitle">
+        Upload any resume, paste a job description, and get an instant AI-powered match analysis — complete with scores, skill gaps, and auto-logging to Google Sheets.
+      </p>
+      <div class="hero-stats">
+        <div class="stat-item">
+          <span class="stat-num">100%</span>
+          <span class="stat-label">Free AI</span>
+        </div>
+        <div class="stat-divider" aria-hidden="true"></div>
+        <div class="stat-item">
+          <span class="stat-num">PDF/DOC</span>
+          <span class="stat-label">Supported</span>
+        </div>
+        <div class="stat-divider" aria-hidden="true"></div>
+        <div class="stat-item">
+          <span class="stat-num">Auto</span>
+          <span class="stat-label">Sheets Log</span>
+        </div>
+        <div class="stat-divider" aria-hidden="true"></div>
+        <div class="stat-item">
+          <span class="stat-num">&gt;80%</span>
+          <span class="stat-label">Email Alert</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ─── MAIN SCREENER ──────────────────────────────────────── -->
+  <main id="screener-section" class="main-wrapper">
+
+    <!-- Global notifications -->
+    <div id="globalAlert" class="global-alert hidden" role="alert" aria-live="assertive">
+      <div class="alert-inner">
+        <span class="alert-icon" id="alertIcon" aria-hidden="true">⚠️</span>
+        <p class="alert-text" id="alertText"></p>
+        <button class="alert-close" id="alertClose" aria-label="Close notification">×</button>
+      </div>
+    </div>
+
+    <div class="content-grid">
+
+      <!-- ── LEFT COLUMN: UPLOAD FORM ── -->
+      <section class="card form-card" aria-labelledby="uploadHeading">
+        <div class="card-header">
+          <h2 id="uploadHeading" class="card-title">
+            <span class="title-icon" aria-hidden="true">📋</span>
+            Resume Analysis
+          </h2>
+          <p class="card-subtitle">Upload resumes and describe the role to get instant AI match scores.</p>
+        </div>
+
+        <form id="screeningForm" novalidate>
+
+          <!-- File Upload Zone -->
+          <div class="field-group">
+            <label class="field-label" for="fileInput">
+              Resume Files
+              <span class="badge-required">Required</span>
+            </label>
+            <div
+              class="drop-zone"
+              id="dropZone"
+              role="button"
+              tabindex="0"
+              aria-describedby="dropZoneHint"
+              aria-label="Upload resume files — click or drag and drop"
+            >
+              <div class="drop-zone-content" id="dropContent">
+                <div class="drop-icon" aria-hidden="true">
+                  <svg width="48" height="48" viewBox="0 0 48 48" fill="none">
+                    <circle cx="24" cy="24" r="24" fill="rgba(255,77,0,0.1)"/>
+                    <path d="M24 14v14M18 20l6-6 6 6" stroke="#ff4d00" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+                    <path d="M14 34h20" stroke="#ff4d00" stroke-width="2" stroke-linecap="round" opacity="0.5"/>
+                  </svg>
+                </div>
+                <p class="drop-title">Drop files here or <span class="drop-link">browse</span></p>
+                <p class="drop-hint" id="dropZoneHint">PDF, DOC, DOCX · Max 5 MB per file · Multiple files supported</p>
+              </div>
+              <div class="drop-zone-active-overlay" aria-hidden="true">
+                <span>Release to upload</span>
+              </div>
+            </div>
+            <input
+              type="file"
+              id="fileInput"
+              accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              multiple
+              class="visually-hidden"
+              aria-label="Choose resume files"
+            />
+
+            <!-- File List -->
+            <ul class="file-list" id="fileList" aria-label="Selected files" aria-live="polite"></ul>
+          </div>
+
+          <!-- Job Description -->
+          <div class="field-group">
+            <label class="field-label" for="jobDescInput">
+              Job Description
+              <span class="badge-required">Required</span>
+            </label>
+            <div class="textarea-wrapper">
+              <textarea
+                id="jobDescInput"
+                class="field-textarea"
+                placeholder="Paste the full job description here — required skills, responsibilities, qualifications, etc.
+
+Example:
+We are looking for a Senior React Developer with 5+ years of experience. Required skills: React, TypeScript, Node.js, REST APIs, GraphQL, AWS, CI/CD pipelines..."
+                rows="8"
+                aria-required="true"
+                aria-describedby="jdCharCount"
+              ></textarea>
+              <div class="textarea-footer">
+                <span class="char-count" id="jdCharCount">0 characters</span>
+                <span class="char-tip">Min: 20 · Recommended: 200+</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Submit -->
+          <button
+            type="submit"
+            class="btn-primary"
+            id="submitBtn"
+            aria-busy="false"
+          >
+            <span class="btn-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
+                <path d="M9 1l2.5 5.5L17 7.5l-4 4 1 5.5L9 14.5 4 17l1-5.5L1 7.5l5.5-1L9 1z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+              </svg>
+            </span>
+            <span class="btn-text">Analyze with AI</span>
+            <span class="btn-loader" aria-hidden="true"></span>
+          </button>
+
+          <!-- Progress section -->
+          <div class="progress-section hidden" id="progressSection" role="status" aria-live="polite">
+            <div class="progress-bar-wrap">
+              <div class="progress-bar-fill" id="progressBar"></div>
+            </div>
+            <div class="progress-steps" id="progressSteps">
+              <div class="progress-step active" id="step1">
+                <div class="step-dot"></div>
+                <span>Uploading</span>
+              </div>
+              <div class="progress-step" id="step2">
+                <div class="step-dot"></div>
+                <span>Extracting Text</span>
+              </div>
+              <div class="progress-step" id="step3">
+                <div class="step-dot"></div>
+                <span>AI Analysis</span>
+              </div>
+              <div class="progress-step" id="step4">
+                <div class="step-dot"></div>
+                <span>Saving</span>
+              </div>
+            </div>
+            <p class="progress-label" id="progressLabel">Preparing files...</p>
+          </div>
+
+        </form>
+      </section>
+
+      <!-- ── RIGHT COLUMN: RESULTS ── -->
+      <section class="results-column" aria-labelledby="resultsHeading">
+        <div class="results-header">
+          <h2 id="resultsHeading" class="section-heading">
+            <span aria-hidden="true">📊</span> Analysis Results
+          </h2>
+          <div class="results-controls hidden" id="resultsControls">
+            <span class="results-count" id="resultsCount">0 candidates</span>
+            <button class="btn-secondary btn-sm" id="clearResultsBtn" aria-label="Clear all results">Clear</button>
+          </div>
+        </div>
+
+        <!-- Empty state -->
+        <div class="empty-state" id="emptyState">
+          <div class="empty-illustration" aria-hidden="true">
+            <svg width="120" height="120" viewBox="0 0 120 120" fill="none">
+              <circle cx="60" cy="60" r="60" fill="rgba(255,77,0,0.06)"/>
+              <rect x="35" y="30" width="50" height="65" rx="6" fill="rgba(255,77,0,0.12)" stroke="rgba(255,77,0,0.3)" stroke-width="1.5"/>
+              <rect x="43" y="42" width="34" height="4" rx="2" fill="rgba(255,77,0,0.4)"/>
+              <rect x="43" y="52" width="28" height="3" rx="1.5" fill="rgba(255,77,0,0.25)"/>
+              <rect x="43" y="60" width="32" height="3" rx="1.5" fill="rgba(255,77,0,0.25)"/>
+              <rect x="43" y="68" width="20" height="3" rx="1.5" fill="rgba(255,77,0,0.15)"/>
+              <circle cx="85" cy="35" r="16" fill="rgba(255,106,26,0.15)" stroke="rgba(255,106,26,0.4)" stroke-width="1.5"/>
+              <path d="M79 35l4 4 7-7" stroke="#ff6a1a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <p class="empty-title">No results yet</p>
+          <p class="empty-subtitle">Upload a resume and add a job description, then click <strong>Analyze with AI</strong> to see results here.</p>
+        </div>
+
+        <!-- Results container -->
+        <div class="results-container" id="resultsContainer" aria-live="polite" aria-label="Candidate results"></div>
+      </section>
+
+    </div>
+
+    <!-- ─── HISTORY TABLE ──────────────────────────────────────── -->
+    <section id="history-section" class="history-section" aria-labelledby="historyHeading">
+      <div class="section-header-row">
+        <div>
+          <h2 id="historyHeading" class="section-heading">
+            <span aria-hidden="true">🗂️</span> Screening History
+          </h2>
+          <p class="section-desc">All past analyses stored in your Google Sheet, displayed in real-time.</p>
+        </div>
+        <button class="btn-secondary" id="refreshHistoryBtn" aria-label="Refresh history">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M13.5 8A5.5 5.5 0 1 1 8 2.5a5.5 5.5 0 0 1 4.25 2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+            <path d="M13.5 2v3h-3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          Refresh
+        </button>
+      </div>
+
+      <div class="table-wrapper" id="historyTableWrapper">
+        <div class="table-loader" id="historyLoader" aria-label="Loading history">
+          <div class="spinner-ring" aria-hidden="true"></div>
+          <span>Loading history...</span>
+        </div>
+        <div class="table-empty hidden" id="historyEmpty">
+          <span aria-hidden="true">📭</span>
+          <p>No screening history yet. Analyze your first resume to get started!</p>
+        </div>
+        <div class="table-scroll hidden" id="historyTableScroll">
+          <table class="data-table" id="historyTable" aria-label="Screening history">
+            <thead>
+              <tr>
+                <th scope="col">#</th>
+                <th scope="col">Candidate</th>
+                <th scope="col">Score</th>
+                <th scope="col">Missing Skills</th>
+                <th scope="col">Summary</th>
+                <th scope="col">File</th>
+                <th scope="col">Timestamp</th>
+              </tr>
+            </thead>
+            <tbody id="historyTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─── ABOUT / ARCHITECTURE ──────────────────────────────── -->
+    <section id="about-section" class="about-section" aria-labelledby="aboutHeading">
+      <div class="about-grid">
+        <div class="about-card">
+          <div class="about-icon" aria-hidden="true">🏗️</div>
+          <h3>System Architecture</h3>
+          <p>Google Apps Script serves as the full backend — handling file uploads via Drive API, text extraction through Document conversion, AI calls via OpenRouter, and data persistence in Google Sheets.</p>
+        </div>
+        <div class="about-card">
+          <div class="about-icon" aria-hidden="true">🤖</div>
+          <h3>AI Strategy</h3>
+          <p>Uses Mistral-7B-Instruct (free tier on OpenRouter) with strict prompt engineering — system prompt enforces JSON-only output, temperature set to 0.1 for consistency, with 1 automatic retry on parse failure.</p>
+        </div>
+        <div class="about-card">
+          <div class="about-icon" aria-hidden="true">⚡</div>
+          <h3>Automation</h3>
+          <p>When a candidate scores above 80%, GmailApp sends a formatted recruiter alert and CalendarApp creates an interview slot 3 days out — all without leaving Google Workspace.</p>
+        </div>
+        <div class="about-card">
+          <div class="about-icon" aria-hidden="true">🔒</div>
+          <h3>Reliability</h3>
+          <p>Every operation is wrapped in try/catch with graceful fallbacks. File extraction, AI calls, and Sheet writes are all independently fault-tolerant — a failure in one never blocks the others.</p>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ─── FOOTER ─────────────────────────────────────────────── -->
+  <footer class="site-footer" role="contentinfo">
+    <p>Built with Google Apps Script · Mistral 7B via OpenRouter · Google Sheets · GmailApp</p>
+    <p class="footer-sub">AI Recruitment Screener — Production-Ready · Open Source</p>
+  </footer>
+
+  <?!= include('script'); ?>
+</body>
+</html>

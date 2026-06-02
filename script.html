@@ -1,0 +1,498 @@
+<script>
+'use strict';
+
+// ─── STATE ───────────────────────────────────────────────────
+const State = {
+  files: [],          // Array of File objects
+  isProcessing: false,
+  results: [],        // Accumulated result cards
+};
+
+// ─── DOM REFS ────────────────────────────────────────────────
+const $ = id => document.getElementById(id);
+const dropZone      = $('dropZone');
+const fileInput     = $('fileInput');
+const fileList      = $('fileList');
+const jobDescInput  = $('jobDescInput');
+const jdCharCount   = $('jdCharCount');
+const screeningForm = $('screeningForm');
+const submitBtn     = $('submitBtn');
+const progressSec   = $('progressSection');
+const progressBar   = $('progressBar');
+const progressLabel = $('progressLabel');
+const resultsContainer = $('resultsContainer');
+const emptyState    = $('emptyState');
+const resultsControls  = $('resultsControls');
+const resultsCount  = $('resultsCount');
+const clearResultsBtn  = $('clearResultsBtn');
+const globalAlert   = $('globalAlert');
+const alertText     = $('alertText');
+const alertIcon     = $('alertIcon');
+const alertClose    = $('alertClose');
+const historyLoader = $('historyLoader');
+const historyEmpty  = $('historyEmpty');
+const historyTableScroll = $('historyTableScroll');
+const historyTableBody   = $('historyTableBody');
+const refreshHistoryBtn  = $('refreshHistoryBtn');
+const headerStatus  = $('headerStatus');
+
+// ─── ALLOWED TYPES ───────────────────────────────────────────
+const ALLOWED_TYPES = {
+  'application/pdf': { ext: 'pdf', icon: '📕' },
+  'application/msword': { ext: 'doc', icon: '📘' },
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': { ext: 'docx', icon: '📘' },
+};
+const MAX_SIZE = 5 * 1024 * 1024; // 5 MB
+
+// ─── INIT ────────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', () => {
+  setupDropZone();
+  setupFileInput();
+  setupForm();
+  setupCharCount();
+  setupAlertClose();
+  setupClearResults();
+  setupRefreshHistory();
+  loadHistory();
+});
+
+// ─── DROP ZONE ───────────────────────────────────────────────
+function setupDropZone() {
+  dropZone.addEventListener('click', () => fileInput.click());
+  dropZone.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); }
+  });
+  ['dragenter','dragover'].forEach(ev => {
+    dropZone.addEventListener(ev, e => {
+      e.preventDefault();
+      dropZone.classList.add('drag-over');
+    });
+  });
+  ['dragleave','dragend'].forEach(ev => {
+    dropZone.addEventListener(ev, () => dropZone.classList.remove('drag-over'));
+  });
+  dropZone.addEventListener('drop', e => {
+    e.preventDefault();
+    dropZone.classList.remove('drag-over');
+    addFiles([...e.dataTransfer.files]);
+  });
+}
+
+function setupFileInput() {
+  fileInput.addEventListener('change', () => {
+    addFiles([...fileInput.files]);
+    fileInput.value = ''; // Reset so same file can be re-selected
+  });
+}
+
+function addFiles(newFiles) {
+  newFiles.forEach(file => {
+    // Duplicate check
+    if (State.files.find(f => f.name === file.name && f.size === file.size)) {
+      showAlert(`"${file.name}" is already in the list.`, 'warning');
+      return;
+    }
+    if (!ALLOWED_TYPES[file.type]) {
+      showAlert(`"${file.name}" is not a supported file type. Use PDF, DOC, or DOCX.`, 'error');
+      return;
+    }
+    if (file.size > MAX_SIZE) {
+      showAlert(`"${file.name}" exceeds the 5 MB limit (${formatBytes(file.size)}).`, 'error');
+      return;
+    }
+    State.files.push(file);
+    renderFileItem(file);
+  });
+}
+
+function renderFileItem(file) {
+  const info = ALLOWED_TYPES[file.type] || { icon: '📄' };
+  const li = document.createElement('li');
+  li.className = 'file-item';
+  li.id = 'file_' + sanitizeId(file.name);
+  li.innerHTML = `
+    <span class="file-icon">${info.icon}</span>
+    <div class="file-info">
+      <div class="file-name" title="${escHtml(file.name)}">${escHtml(file.name)}</div>
+      <div class="file-size">${formatBytes(file.size)}</div>
+    </div>
+    <span class="file-status pending" id="status_${sanitizeId(file.name)}">Pending</span>
+    <button class="file-remove" aria-label="Remove ${escHtml(file.name)}" data-name="${escHtml(file.name)}" data-size="${file.size}">×</button>
+  `;
+  li.querySelector('.file-remove').addEventListener('click', function() {
+    removeFile(this.dataset.name, Number(this.dataset.size));
+    li.remove();
+  });
+  fileList.appendChild(li);
+}
+
+function removeFile(name, size) {
+  State.files = State.files.filter(f => !(f.name === name && f.size === size));
+}
+
+function setFileStatus(fileName, status) {
+  const el = $('status_' + sanitizeId(fileName));
+  if (!el) return;
+  el.className = 'file-status ' + status;
+  const labels = { pending:'Pending', processing:'Processing…', done:'Done ✓', error:'Error' };
+  el.textContent = labels[status] || status;
+}
+
+// ─── CHAR COUNT ──────────────────────────────────────────────
+function setupCharCount() {
+  jobDescInput.addEventListener('input', () => {
+    const len = jobDescInput.value.length;
+    jdCharCount.textContent = len.toLocaleString() + ' characters';
+    jdCharCount.style.color = len < 20 ? 'var(--c-red)' : len < 100 ? 'var(--c-amber)' : 'var(--c-green)';
+  });
+}
+
+// ─── FORM SUBMIT ─────────────────────────────────────────────
+function setupForm() {
+  screeningForm.addEventListener('submit', async e => {
+    e.preventDefault();
+    if (State.isProcessing) return;
+
+    const jd = jobDescInput.value.trim();
+    if (State.files.length === 0) { showAlert('Please add at least one resume file.', 'error'); return; }
+    if (jd.length < 20) { showAlert('Job description is too short (minimum 20 characters).', 'error'); return; }
+
+    await processAllFiles(jd);
+  });
+}
+
+async function processAllFiles(jobDescription) {
+  State.isProcessing = true;
+  setSubmitLoading(true);
+  showProgress(true);
+  hideAlert();
+
+  let successCount = 0;
+  let errorCount = 0;
+
+  for (let i = 0; i < State.files.length; i++) {
+    const file = State.files[i];
+    const pct = Math.round(((i) / State.files.length) * 100);
+    updateProgress(pct, `Processing ${i + 1} of ${State.files.length}: ${file.name}`);
+    setFileStatus(file.name, 'processing');
+
+    try {
+      setProgressStep(1); // Uploading
+      const base64 = await readFileAsBase64(file);
+
+      setProgressStep(2); // Extracting
+      updateProgress(pct + 15, `Extracting text from "${file.name}"…`);
+
+      setProgressStep(3); // AI
+      updateProgress(pct + 30, `AI is analyzing "${file.name}"…`);
+
+      const result = await callBackend('processResume', [base64, file.type, file.name, jobDescription]);
+
+      setProgressStep(4); // Saving
+      updateProgress(pct + 45, `Saving results for "${file.name}"…`);
+
+      if (result.success) {
+        setFileStatus(file.name, 'done');
+        renderResultCard(result.data, file.name, result.sheetError);
+        successCount++;
+        if (result.sheetError) {
+          console.warn('Sheet save error:', result.sheetError);
+        }
+      } else {
+        setFileStatus(file.name, 'error');
+        renderErrorCard(file.name, result.error || 'Unknown error from server.');
+        errorCount++;
+      }
+    } catch (err) {
+      setFileStatus(file.name, 'error');
+      renderErrorCard(file.name, err.message || 'Unexpected client-side error.');
+      errorCount++;
+    }
+  }
+
+  updateProgress(100, 'All done!');
+  setTimeout(() => showProgress(false), 1800);
+
+  const total = State.files.length;
+  if (successCount === total) {
+    showAlert(`✅ Successfully analyzed ${total} resume${total > 1 ? 's' : ''}.`, 'success');
+  } else if (successCount > 0) {
+    showAlert(`⚠️ ${successCount} succeeded, ${errorCount} failed. Check the red cards below for details.`, 'warning');
+  } else {
+    showAlert(`❌ All ${total} resume${total > 1 ? 's' : ''} failed. See error cards below.`, 'error');
+  }
+
+  setSubmitLoading(false);
+  State.isProcessing = false;
+
+  // Reload history to show new entries
+  setTimeout(loadHistory, 1200);
+}
+
+// ─── BACKEND CALL ────────────────────────────────────────────
+function callBackend(fnName, args) {
+  return new Promise((resolve, reject) => {
+    let runner = google.script.run.withSuccessHandler(resolve).withFailureHandler(err => {
+      reject(new Error(err.message || 'Google Apps Script execution failed.'));
+    });
+    runner[fnName](...args);
+  });
+}
+
+// ─── FILE READING ────────────────────────────────────────────
+function readFileAsBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = e => {
+      // e.target.result is "data:<mime>;base64,<data>" — strip prefix
+      const base64 = e.target.result.split(',')[1];
+      resolve(base64);
+    };
+    reader.onerror = () => reject(new Error(`Failed to read file "${file.name}".`));
+    reader.readAsDataURL(file);
+  });
+}
+
+// ─── RESULT CARD RENDERING ───────────────────────────────────
+function renderResultCard(data, fileName, sheetError) {
+  emptyState.classList.add('hidden');
+  resultsControls.classList.remove('hidden');
+
+  State.results.push(data);
+  resultsCount.textContent = State.results.length + ' candidate' + (State.results.length !== 1 ? 's' : '');
+
+  const score = data.match_score;
+  const scoreClass = score >= 80 ? 'high' : score >= 50 ? 'mid' : 'low';
+  const fillClass  = score >= 80 ? 'fill-high' : score >= 50 ? 'fill-mid' : 'fill-low';
+
+  const missingHtml = data.missing_skills.length === 0
+    ? `<span class="no-gaps">✅ No skill gaps detected</span>`
+    : data.missing_skills.map(s => `<span class="skill-chip">${escHtml(s)}</span>`).join('');
+
+  const autoHtml = score >= 80
+    ? `<div class="auto-badge">⚡ Recruiter notified — email + calendar event created</div>`
+    : '';
+
+  const candidateEmailHtml = (score >= 80 && data.candidate_email)
+    ? `<div class="auto-badge" style="background:rgba(59,130,246,0.1);color:#60a5fa;border-color:rgba(59,130,246,0.2)">📧 Recruitment email sent to ${escHtml(data.candidate_email)}</div>`
+    : '';
+
+  const sheetWarnHtml = sheetError
+    ? `<div class="auto-badge" style="background:rgba(239,68,68,0.1);color:var(--c-red);border-color:rgba(239,68,68,0.2)">⚠️ ${escHtml(sheetError)}</div>`
+    : `<div class="auto-badge" style="background:rgba(34,197,94,0.1);color:var(--c-green);border-color:rgba(34,197,94,0.2)">✅ Saved to Google Sheets</div>`;
+
+  const card = document.createElement('div');
+  card.className = 'result-card';
+  card.innerHTML = `
+    <div class="result-card-header">
+      <div class="candidate-info">
+        <div class="candidate-name">${escHtml(data.candidate_name)}</div>
+        ${data.candidate_email ? `<div class="file-ref">📧 <a href="mailto:${escHtml(data.candidate_email)}" style="color:var(--c-orange);text-decoration:none">${escHtml(data.candidate_email)}</a></div>` : ''}
+        <div class="file-ref">📄 ${escHtml(fileName)}</div>
+      </div>
+      <div class="score-badge score-${scoreClass}" aria-label="Match score ${score}%">${score}%</div>
+    </div>
+    <div class="score-bar-wrap">
+      <div class="score-bar-label">
+        <span>Match Score</span>
+        <span>${score >= 80 ? '🔥 Excellent' : score >= 50 ? '⚡ Moderate' : '⚠️ Low'}</span>
+      </div>
+      <div class="score-bar-track">
+        <div class="score-bar-fill ${fillClass}" style="width:0%" data-target="${score}" role="progressbar" aria-valuenow="${score}" aria-valuemin="0" aria-valuemax="100"></div>
+      </div>
+    </div>
+    <div class="missing-skills-wrap">
+      <div class="missing-label">⚠️ Missing Skills / Gaps</div>
+      <div class="skills-chips">${missingHtml}</div>
+    </div>
+    <div class="result-summary">
+      <strong>AI Summary</strong>
+      ${escHtml(data.summary)}
+      ${autoHtml}
+      ${candidateEmailHtml}
+      ${sheetWarnHtml}
+    </div>
+  `;
+
+  resultsContainer.prepend(card);
+
+  // Animate bar after paint
+  requestAnimationFrame(() => {
+    setTimeout(() => {
+      const fill = card.querySelector('.score-bar-fill');
+      if (fill) fill.style.width = fill.dataset.target + '%';
+    }, 100);
+  });
+}
+
+function renderErrorCard(fileName, errorMsg) {
+  emptyState.classList.add('hidden');
+
+  const card = document.createElement('div');
+  card.className = 'result-card';
+  card.style.borderColor = 'rgba(239,68,68,0.3)';
+  card.innerHTML = `
+    <div class="result-card-header">
+      <div class="candidate-info">
+        <div class="candidate-name" style="color:var(--c-red)">❌ Processing Failed</div>
+        <div class="file-ref">📄 ${escHtml(fileName)}</div>
+      </div>
+    </div>
+    <div class="result-summary">
+      <strong style="color:var(--c-red)">Error</strong>
+      ${escHtml(errorMsg)}
+    </div>
+  `;
+  resultsContainer.prepend(card);
+}
+
+// ─── CLEAR RESULTS ───────────────────────────────────────────
+function setupClearResults() {
+  clearResultsBtn.addEventListener('click', () => {
+    resultsContainer.innerHTML = '';
+    State.results = [];
+    emptyState.classList.remove('hidden');
+    resultsControls.classList.add('hidden');
+  });
+}
+
+// ─── PROGRESS UI ─────────────────────────────────────────────
+const STEPS = ['step1','step2','step3','step4'];
+
+function showProgress(show) {
+  progressSec.classList.toggle('hidden', !show);
+  if (show) { progressBar.style.width = '0%'; STEPS.forEach(s => $( s).className = 'progress-step'); }
+}
+
+function updateProgress(pct, label) {
+  progressBar.style.width = Math.min(100, pct) + '%';
+  progressLabel.textContent = label;
+}
+
+function setProgressStep(n) {
+  STEPS.forEach((s, i) => {
+    const el = $(s);
+    if (i < n - 1) el.className = 'progress-step done';
+    else if (i === n - 1) el.className = 'progress-step active';
+    else el.className = 'progress-step';
+  });
+}
+
+function setSubmitLoading(loading) {
+  submitBtn.disabled = loading;
+  submitBtn.setAttribute('aria-busy', loading);
+  submitBtn.classList.toggle('loading', loading);
+}
+
+// ─── ALERT ───────────────────────────────────────────────────
+function showAlert(msg, type = 'error') {
+  const icons = { error:'❌', warning:'⚠️', success:'✅' };
+  alertIcon.textContent = icons[type] || '⚠️';
+  alertText.textContent = msg;
+  globalAlert.className = 'global-alert ' + (type === 'success' ? 'success' : '');
+  globalAlert.classList.remove('hidden');
+  globalAlert.scrollIntoView({ behavior:'smooth', block:'nearest' });
+}
+
+function hideAlert() { globalAlert.classList.add('hidden'); }
+
+function setupAlertClose() {
+  alertClose.addEventListener('click', hideAlert);
+}
+
+// ─── HISTORY TABLE ───────────────────────────────────────────
+function setupRefreshHistory() {
+  refreshHistoryBtn.addEventListener('click', loadHistory);
+}
+
+function loadHistory() {
+  console.log("loadHistory: starting...");
+  historyLoader.classList.remove('hidden');
+  historyEmpty.classList.add('hidden');
+  historyTableScroll.classList.add('hidden');
+
+  google.script.run
+    .withSuccessHandler(result => {
+      console.log("loadHistory: got response", JSON.stringify(result).substring(0, 500));
+      renderHistory(result);
+    })
+    .withFailureHandler(err => {
+      console.error("loadHistory FAILED:", err);
+      historyLoader.classList.add('hidden');
+      historyEmpty.classList.remove('hidden');
+      const emptyP = historyEmpty.querySelector('p');
+      if (emptyP) emptyP.textContent = 'Failed to load history: ' + (err.message || 'Unknown error');
+    })
+    .getHistory();
+}
+
+function renderHistory(response) {
+  console.log("renderHistory called:", response);
+  historyLoader.classList.add('hidden');
+
+  if (!response.success || !response.data || response.data.length === 0) {
+    historyEmpty.classList.remove('hidden');
+    const emptyP = historyEmpty.querySelector('p');
+    if (emptyP && response.debug) {
+      emptyP.textContent = 'Debug: ' + response.debug;
+    } else if (emptyP && response.error) {
+      emptyP.textContent = 'Error: ' + response.error;
+    }
+    return;
+  }
+
+  historyTableScroll.classList.remove('hidden');
+  historyTableBody.innerHTML = '';
+
+  response.data.forEach((row, idx) => {
+    const score = Number(row.match_score) || 0;
+    const scoreClass = score >= 80 ? 'high' : score >= 50 ? 'mid' : 'low';
+    const missingChips = (row.missing_skills || '')
+      .split(',')
+      .map(s => s.trim())
+      .filter(Boolean)
+      .map(s => `<span class="tbl-chip">${escHtml(s)}</span>`)
+      .join('');
+
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td style="color:var(--c-muted);font-size:0.75rem">${idx + 1}</td>
+      <td style="font-weight:600;color:var(--c-text)">${escHtml(row.candidate_name || '—')}</td>
+      <td><span class="tbl-score ${scoreClass}">${score}%</span></td>
+      <td style="max-width:200px">${missingChips || '<span style="color:var(--c-green);font-size:0.78rem">None</span>'}</td>
+      <td><div class="tbl-summary">${escHtml(row.summary || '—')}</div></td>
+      <td class="tbl-file" title="${escHtml(row.file_name || '')}">${escHtml(row.file_name || '—')}</td>
+      <td class="tbl-time">${escHtml(String(row.timestamp || '—'))}</td>
+    `;
+    historyTableBody.appendChild(tr);
+  });
+}
+
+// ─── UTILITIES ───────────────────────────────────────────────
+function escHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function sanitizeId(name) {
+  return name.replace(/[^a-zA-Z0-9]/g, '_');
+}
+
+function formatBytes(bytes) {
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+  return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+}
+
+// ─── SMOOTH NAV ──────────────────────────────────────────────
+document.querySelectorAll('.nav-link').forEach(link => {
+  link.addEventListener('click', function(e) {
+    document.querySelectorAll('.nav-link').forEach(l => l.classList.remove('active'));
+    this.classList.add('active');
+  });
+});
+</script>
